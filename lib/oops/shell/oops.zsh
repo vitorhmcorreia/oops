@@ -75,6 +75,67 @@ if [[ -o interactive && -t 0 && -t 1 && -n "${TTY:-}" && -z "${OOPS_DISABLE:-}" 
       return $exit_status
     }
 
+    # Options may come before err, pick and grep; the other commands are only
+    # known as the first word.
+    __oops_complete() {
+      local curcontext=$curcontext state state_descr line
+      typeset -A opt_args
+      local -a commands
+      if (( CURRENT > 2 )); then
+        case $words[2] in
+          (init)
+            _arguments '1: :' '2:shell:(zsh bash fish)'
+            return
+            ;;
+          (clear)
+            _arguments '1: :' '--all[Also empty the log of this tab]' '--dry-run[Say what would be removed, delete nothing]'
+            return
+            ;;
+          (doctor | pause | resume | status) return 1 ;;
+        esac
+      fi
+      _arguments -C \
+        '-n[Copy the last N commands]:number of commands:' \
+        '--github[Format for a GitHub issue or PR comment]' \
+        '--time[Add the time each command started]' \
+        '--output-only[Leave out the command line]' \
+        '--show-secrets[Do not mask secrets]' \
+        '(-p --print)'{-p,--print}'[Write the text to stdout]' \
+        '--json[Write the commands as JSON to stdout]' \
+        '--gist[Upload as a secret gist]' \
+        '--pick[With grep, choose from the matches]' \
+        '--all-tabs[Search the logs of every tab]' \
+        '(- *)'{-v,--version}'[Print the version]' \
+        '(- *)'{-h,--help}'[Print the help]' \
+        '1:command:->command' '*: :' && return
+      [[ $state == command ]] || return 1
+      commands=(
+        'err:Copy the last failed command'
+        'pick:Choose from the last commands'
+        'grep:Copy the last command that contains a text'
+      )
+      if (( CURRENT == 2 )); then
+        commands+=(
+          'init:Print the shell snippet'
+          'doctor:Diagnose the setup'
+          'pause:Stop recording'
+          'resume:Start recording again'
+          'status:Print whether this tab is recorded'
+          'clear:Delete the logs of closed tabs'
+        )
+      fi
+      _describe -t commands command commands
+    }
+
+    # compdef exists only after compinit, which usually runs below the oops
+    # line or later still, and a second compinit forgets what was registered.
+    # So this looks at each prompt whether oops has a completion.
+    __oops_register_completion() {
+      emulate -L zsh
+      (( $+functions[compdef] )) || return 0
+      [[ -n "${_comps[oops]:-}" ]] || compdef __oops_complete oops
+    }
+
     # Once per shell process; sourcing ~/.zshrc again must not redo this.
     if [[ -z "${__oops_hooked:-}" ]]; then
       __oops_hooked=1
@@ -93,6 +154,7 @@ if [[ -o interactive && -t 0 && -t 1 && -n "${TTY:-}" && -z "${OOPS_DISABLE:-}" 
     fi
     add-zsh-hook preexec __oops_preexec
     add-zsh-hook precmd __oops_precmd
+    add-zsh-hook precmd __oops_register_completion
 
     # The shell this one replaced had Ghostty's integration (see above); load
     # it here too, as Ghostty documents for a manual setup. It does nothing

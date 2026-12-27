@@ -156,6 +156,8 @@ oops init fish | source
 
 Then open a new tab. Existing tabs pick it up after `exec zsh` (or `exec bash`, `exec fish`).
 
+The same line turns on tab completion for the `oops` commands and options in recorded tabs. In zsh it needs `compinit`, which may come before or after the oops line (Oh My Zsh already runs it).
+
 Where to put the line matters:
 
 - Put it **after** whatever puts the Ruby that has oops on your `PATH` (rbenv, asdf, mise, Homebrew `shellenv`, and so on). On macOS, login shells reset `PATH`, so if the line comes first, the system Ruby 2.6 may be picked and oops will not start. If oops cannot run, your shell still starts normally, just without recording.

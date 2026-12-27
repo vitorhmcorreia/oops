@@ -877,6 +877,75 @@ class ShellInitIntegrationTest < Minitest::Test
     assert_equal 0, ghostty_loads
   end
 
+  # --- tab completion ---
+
+  # The records hold the lines as the shell ran them, after completion.
+  def check_tab_completion(shell)
+    @env["PATH"] = "#{File.dirname(EXE)}:#{@env['PATH']}"
+    spawn_shell(shell, "-i")
+    ["oops stat\t", "oops init f\t>/dev/null", "oops clear --dr\t", "oops -n 1 er\t-p", "oops --outp\t-p",
+     "oops grep stat\t-p", "echo done"].each { |line| run_line(line) }
+    assert_equal ["oops status", "oops init fish >/dev/null", "oops clear --dry-run", "oops -n 1 err -p",
+                  "oops --output-only -p", "oops grep stat-p", "echo done"],
+                 records.map(&:cmd).map(&:strip)
+  end
+
+  def test_bash_completes_commands_and_options
+    write_bashrc
+    check_tab_completion("bash")
+  end
+
+  # A name that starts like a command shows that commands are not offered here,
+  # a quoted sign that only a real redirection counts.
+  def test_bash_completes_file_names_after_a_redirection
+    write_bashrc
+    @env["PATH"] = "#{File.dirname(EXE)}:#{@env['PATH']}"
+    ["uniq file", "doctor.log"].each { |name| File.write("#{@home}/#{name}", "") }
+    Dir.mkdir("#{@home}/logs")
+    spawn_shell("bash", "-i")
+    ["oops -p > uniq\t", "oops --json 2>uniq\t", "oops -p >> 'uniq\t", "oops status < doct\t", "oops -p > lo\tx",
+     "oops grep '>' stat\t-p", "echo done"].each { |line| run_line(line) }
+    assert_equal ["oops -p > uniq\\ file", "oops --json 2>uniq\\ file", "oops -p >> 'uniq file'",
+                  "oops status < doctor.log", "oops -p > logs/x", "oops grep '>' stat-p", "echo done"],
+                 records.map(&:cmd).map(&:strip)
+  end
+
+  # compinit usually runs below the oops line, and completions can only be
+  # registered after it.
+  def test_zsh_completes_commands_and_options_when_compinit_runs_later
+    skip_without_zsh
+    write_zshrc(after: "autoload -Uz compinit && compinit -u\n")
+    check_tab_completion("zsh")
+  end
+
+  def test_zsh_completes_again_after_a_second_compinit
+    skip_without_zsh
+    @env["PATH"] = "#{File.dirname(EXE)}:#{@env['PATH']}"
+    write_zshrc(after: "autoload -Uz compinit && compinit -u\n")
+    spawn_shell("zsh", "-i")
+    run_line("compinit -u")
+    run_line("oops stat\t")
+    run_line("echo done")
+    assert_equal "oops status", records[1].cmd.strip
+  end
+
+  def test_zsh_without_compinit_still_records
+    skip_without_zsh
+    write_zshrc(after: "setopt KSH_ARRAYS\n")
+    spawn_shell("zsh", "-i")
+    assert_equal 1, run_line("false")
+    run_line("echo last=$?")
+    assert_equal ["false", "echo last=$?"], records.map(&:cmd)
+    assert records.last.output.start_with?("last=1\r\n"), records.last.output.inspect
+    refute_includes @out, "__oops_register_completion"
+  end
+
+  def test_fish_completes_commands_and_options
+    skip_without_fish
+    write_fish_config
+    check_tab_completion("fish")
+  end
+
   # --- bash-preexec ---
 
   # bash-preexec (also behind atuin, Ghostty's bash integration and others)

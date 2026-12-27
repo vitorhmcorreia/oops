@@ -70,6 +70,55 @@ class ShellInitTest < Minitest::Test
     assert_equal bin, out
   end
 
+  def test_bash_completion_offers_what_fits_at_the_cursor
+    function = Oops::ShellInit.snippet("bash")[/^ *__oops_complete\(\) \{$.*?^    \}$/m]
+    check_completion do |words|
+      script = "set -u\n#{function}\nCOMP_WORDS=(\"$@\"); COMP_CWORD=$(($# - 1)); __oops_complete oops \"${!#}\" y\n" \
+               "printf '%s\\n' ${COMPREPLY[@]+\"${COMPREPLY[@]}\"}"
+      IO.popen(["bash", "-c", script, "bash", *words], &:read).split
+    end
+  end
+
+  def test_fish_completion_offers_what_fits_at_the_cursor
+    skip "fish not installed" unless system("which fish >/dev/null")
+    completion = Oops::ShellInit.snippet("fish")[/^ *function __oops_complete$.*?^        end\n *complete .*?$/m]
+    check_completion do |words|
+      IO.popen(["fish", "--no-config", "-c", "#{completion}\ncomplete -C $argv[1]", words.join(" ")], &:read)
+        .lines.map { |line| line.split("\t").first.strip }
+    end
+  end
+
+  # The block gets the words of the line, the last one being completed, and
+  # returns what the shell offers. The options come from --help, so one that is
+  # added to the CLI but not to the completions fails here.
+  def check_completion
+    options = help_options
+    {
+      ["oops", ""] => Oops::CLI.const_get(:SUGGESTIONS), %w[oops p] => %w[pause pick], %w[oops init] => %w[init],
+      ["oops", "init", ""] => Oops::ShellInit::SHELLS, ["oops", "init", "zsh", ""] => [],
+      ["oops", "clear", ""] => %w[--all --dry-run], %w[oops clear --d] => %w[--dry-run],
+      %w[oops clear --all -] => %w[--dry-run], %w[oops clear --dry-run -] => %w[--all],
+      %w[oops clear --all] => %w[--all], %w[oops clear --all --dry-run -] => [],
+      ["oops", "pause", ""] => [], %w[oops status -] => [],
+      %w[oops -] => options, %w[oops err -] => options, %w[oops grep init --a] => %w[--all-tabs],
+      ["oops", "-p", ""] => %w[err grep pick], ["oops", "-n", ""] => [], ["oops", "-n", "2", ""] => %w[err grep pick],
+      ["oops", "-n", "2", "err", ""] => [], ["oops", "grep", "x", ""] => [], ["oops", "3", ""] => []
+    }.each { |words, expected| assert_equal expected.sort, yield(words).sort, words.inspect }
+  end
+
+  def help_options
+    out = StringIO.new
+    Oops::CLI.run(["--help"], stdout: out)
+    out.string.scan(/^ {4,}(-\S.*?)(?: {2,}|$)/).flat_map { |(names)| names.scan(/(?<![\w-])--?[a-z][a-z-]*/) }
+  end
+
+  def test_zsh_completion_knows_every_command_and_option
+    completion = Oops::ShellInit.snippet("zsh")[/^ *__oops_complete\(\) \{$.*?^    \}$/m]
+    (help_options + Oops::CLI.const_get(:SUGGESTIONS) + Oops::ShellInit::SHELLS).each do |word|
+      assert_match(/(?<![\w-])#{Regexp.escape(word)}(?![\w-])/, completion)
+    end
+  end
+
   def test_snippets_do_nothing_when_not_interactive
     %w[zsh bash fish].each do |shell|
       next if shell != "bash" && !system("which #{shell} >/dev/null")

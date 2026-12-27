@@ -320,6 +320,74 @@ if [[ $- == *i* ]] && [ -t 0 ] && [ -t 1 ] && [ -z "${OOPS_DISABLE:-}" ] &&
       __oops_history_number
     }
 
+    # --- tab completion ---
+
+    # Options may come before err, pick and grep; the other commands are only
+    # known as the first word. The candidates go through "$@", so $IFS does not
+    # matter and shellcheck has no unquoted list to warn about.
+    __oops_complete() {
+      local cur=${COMP_WORDS[COMP_CWORD]:-} first= word= i IFS=' '
+      COMPREPLY=()
+      # A redirection takes a file name. Its sign is a word of its own, and still
+      # the current word right behind it. $2 is the name without an opening quote.
+      case $cur in
+        [\<\>]*) word=1 ;;
+        *) case ${COMP_WORDS[COMP_CWORD - 1]} in [\<\>]*) word=1 ;; esac ;;
+      esac
+      if [ -n "$word" ]; then
+        while IFS= read -r word; do
+          [ -z "$word" ] || COMPREPLY+=("$word")
+        done <<<"$(compgen -f -- "$2")"
+        return 0
+      fi
+      # The rest is not file names: no slash after a word that is also the name
+      # of a directory. bash 3.2 has no compopt, and there set -e would end the
+      # shell without the || :.
+      compopt +o filenames 2>/dev/null || :
+      [ "$COMP_CWORD" -lt 2 ] || first=${COMP_WORDS[1]}
+      set --
+      case $first in
+        init) [ "$COMP_CWORD" -gt 2 ] || set -- zsh bash fish ;;
+        clear)
+          # Each of them works only once.
+          word=" ${COMP_WORDS[*]:2:COMP_CWORD-2} "
+          case $word in *' --all '*) ;; *) set -- --all ;; esac
+          case $word in *' --dry-run '*) ;; *) set -- "$@" --dry-run ;; esac
+          ;;
+        doctor | pause | resume | status) ;;
+        *)
+          # $word: the command or count typed so far. -n takes the next word.
+          for ((i = 1; i < COMP_CWORD; i++)); do
+            case ${COMP_WORDS[i]} in
+              -n) i=$((i + 1)) ;;
+              -*) ;;
+              *) word=${COMP_WORDS[i]} && break ;;
+            esac
+          done
+          if [ "$i" -gt "$COMP_CWORD" ]; then
+            return 0
+          fi
+          case $cur in
+            -*)
+              set -- -n --github --time --output-only --show-secrets -p --print --json --gist --pick --all-tabs \
+                -v --version -h --help
+              ;;
+            *)
+              if [ "$COMP_CWORD" = 1 ]; then
+                set -- err pick grep init doctor pause resume status clear
+              elif [ -z "$word" ]; then
+                set -- err pick grep
+              fi
+              ;;
+          esac
+          ;;
+      esac
+      for word in "$@"; do
+        case $word in "$cur"*) COMPREPLY+=("$word") ;; esac
+      done
+    }
+    complete -o filenames -F __oops_complete oops
+
     # Once per shell process; sourcing ~/.bashrc again must not redo this.
     if [ -z "${__oops_hooked:-}" ]; then
       __oops_hooked=1

@@ -75,6 +75,62 @@ if status is-interactive; and test -t 1; and test -t 2; and not set -q OOPS_DISA
             end
         end
 
+        # Options may come before err, pick and grep; the other commands are
+        # only known as the first word.
+        function __oops_complete
+            set -l words (commandline -opc)[2..]
+            switch "$words[1]"
+                case init
+                    test (count $words) = 1; and printf '%s\n' zsh bash fish
+                    return
+                case clear
+                    # Each of them works only once.
+                    contains -- --all $words; or printf '%s\t%s\n' --all 'Also empty the log of this tab'
+                    contains -- --dry-run $words; or printf '%s\t%s\n' --dry-run 'Say what would be removed, delete nothing'
+                    return
+                case doctor pause resume status
+                    return
+            end
+            # -n takes the next word.
+            test "$words[-1]" = -n; and return
+            if string match -q -- '-*' (commandline -ct)
+                printf '%s\t%s\n' -n 'Copy the last N commands' \
+                    --github 'Format for a GitHub issue or PR comment' \
+                    --time 'Add the time each command started' \
+                    --output-only 'Leave out the command line' \
+                    --show-secrets 'Do not mask secrets' \
+                    -p 'Write the text to stdout' --print 'Write the text to stdout' \
+                    --json 'Write the commands as JSON to stdout' \
+                    --gist 'Upload as a secret gist' \
+                    --pick 'With grep, choose from the matches' \
+                    --all-tabs 'Search the logs of every tab' \
+                    -v 'Print the version' --version 'Print the version' \
+                    -h 'Print the help' --help 'Print the help'
+                return
+            end
+            # Nothing follows a command or a count, except the text for grep.
+            set -l skip
+            for word in $words
+                if test -n "$skip"
+                    set skip
+                else if test "$word" = -n
+                    set skip 1
+                else if not string match -q -- '-*' $word
+                    return
+                end
+            end
+            printf '%s\t%s\n' err 'Copy the last failed command' \
+                pick 'Choose from the last commands' \
+                grep 'Copy the last command that contains a text'
+            test (count $words) = 0; and printf '%s\t%s\n' init 'Print the shell snippet' \
+                doctor 'Diagnose the setup' \
+                pause 'Stop recording' \
+                resume 'Start recording again' \
+                status 'Print whether this tab is recorded' \
+                clear 'Delete the logs of closed tabs'
+        end
+        complete -c oops -f -a '(__oops_complete)'
+
         # Once per shell process; sourcing config.fish again must not redo this.
         if not set -q __oops_hooked
             set -g __oops_hooked 1

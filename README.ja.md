@@ -156,6 +156,8 @@ oops init fish | source
 
 そのあと新しいタブを開いてください。開いているタブでは `exec zsh`（bash なら `exec bash`、fish なら `exec fish`）で反映されます。
 
+同じ行で、記録されているタブでは `oops` のコマンドとオプションを Tab で補完できるようになります。zsh では `compinit` が必要です。oops の行の前でも後でもかまいません（Oh My Zsh ではすでに実行されています）。
+
 この行を置く場所が重要です。
 
 - oops の入った Ruby を `PATH` に通す設定（rbenv、asdf、mise、Homebrew の `shellenv` など）より**後ろ**に置きます。macOS ではログインシェルが `PATH` をリセットするため、この行が先にあるとシステムの Ruby 2.6 が選ばれて oops が起動しないことがあります。oops が動かなくてもシェル自体は普通に起動します。記録されないだけです。
